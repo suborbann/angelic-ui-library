@@ -1,10 +1,13 @@
--- angeli.cc UI LIBRARY
--- based on Dollarware, made by topit
+--[[
 
--- warning: comments are mostly retarded / useless
--- some shit makes no sense but idc enough to fix it
-
--- started on 5/18/22
+░█████╗░███╗░░██╗░██████╗░███████╗██╗░░░░░██╗  ░░░░█████╗░░█████╗░
+██╔══██╗████╗░██║██╔════╝░██╔════╝██║░░░░░██║  ░░░██╔══██╗██╔══██╗
+███████║██╔██╗██║██║░░██╗░█████╗░░██║░░░░░██║  ░░░██║░░╚═╝██║░░╚═╝
+██╔══██║██║╚████║██║░░╚██╗██╔══╝░░██║░░░░░██║  ░░░██║░░██╗██║░░██╗
+██║░░██║██║░╚███║╚██████╔╝███████╗███████╗██║  ██╗╚█████╔╝╚█████╔╝
+╚═╝░░╚═╝╚═╝░░╚══╝░╚═════╝░╚══════╝╚══════╝╚═╝  ╚═╝░╚════╝░░╚════╝░
+                                        https://angeli.cc/
+--]]
 
 local inputService = game:GetService('UserInputService')
 local renderService = game:GetService('RunService')
