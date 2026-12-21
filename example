@@ -1,3 +1,4 @@
+-- angeli.cc.lua must be in the executor workspace folder
 local ui = loadstring(readfile('angeli.cc.lua'))({ rounding = true, smoothDragging = true, menuKey = Enum.KeyCode.RightShift })
 
 local Players = game:GetService('Players')
