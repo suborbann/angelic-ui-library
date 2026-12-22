@@ -3902,7 +3902,8 @@ do
                         rightRegion.BackgroundTransparency = 1 
                         rightRegion.BorderSizePixel = 0
                         rightRegion.Name = '#right-region'
-                        rightRegion.Size = UDim2.fromScale(0.5, 1)
+                        rightRegion.AutomaticSize = 'Y'
+                        rightRegion.Size = UDim2.fromScale(0.5, 0)
                         rightRegion.Position = UDim2.fromScale(0.5, 0)
                         rightRegion.Visible = true
                         rightRegion.ZIndex = 31
@@ -3970,6 +3971,7 @@ do
             menu.instances = instances 
             
             menu.select = function(self) 
+                self.instances.menuFrame.CanvasPosition = Vector2.zero
                 for i, m in ipairs(self.window.menus) do 
                     tween(m.instances.menuFrame, {Position = UDim2.new(0, 1, m.id - self.id, 1)}, 0.5, 1)
                     if (m ~= self) then 
@@ -4064,6 +4066,39 @@ do
                     end
                 end
                 
+                -- Canvas follows the tallest column. Short tabs cannot scroll into blank space.
+                do
+                    local menuFrame = instances.menuFrame
+                    local leftRegion = instances.leftRegion
+                    local rightRegion = instances.rightRegion
+                    local leftLayout = leftRegion:FindFirstChildOfClass('UIListLayout')
+                    local rightLayout = rightRegion:FindFirstChildOfClass('UIListLayout')
+                    local function updateCanvas()
+                        local leftHeight = leftLayout and leftLayout.AbsoluteContentSize.Y or 0
+                        local rightHeight = rightLayout and rightLayout.AbsoluteContentSize.Y or 0
+                        local contentHeight = math.ceil(math.max(leftHeight, rightHeight) + 2)
+                        local pageRegion = menuFrame.Parent
+                        local viewportHeight = pageRegion and pageRegion.AbsoluteSize.Y or menuFrame.AbsoluteSize.Y
+                        local frameHeight = math.min(contentHeight, math.max(viewportHeight, 0))
+                        menuFrame.AutomaticCanvasSize = Enum.AutomaticSize.None
+                        menuFrame.Size = UDim2.new(1, -2, 0, frameHeight)
+                        menuFrame.CanvasSize = UDim2.fromOffset(0, contentHeight)
+                        menuFrame.ScrollingEnabled = contentHeight > viewportHeight + 1
+                        if not menuFrame.ScrollingEnabled then
+                            menuFrame.CanvasPosition = Vector2.zero
+                        end
+                    end
+                    if leftLayout then
+                        leftLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(updateCanvas)
+                    end
+                    if rightLayout then
+                        rightLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(updateCanvas)
+                    end
+                    menuFrame:GetPropertyChangedSignal('AbsoluteSize'):Connect(updateCanvas)
+                    new.updateCanvas = updateCanvas
+                    task.defer(updateCanvas)
+                end
+
                 -- finalize stuff
                 new.instances = instances
                 return new
@@ -4099,6 +4134,10 @@ do
                 
                 menuTab.Parent = self.instances.tabMenu
                 menuFrame.Parent = self.instances.pageRegion
+                if menu.updateCanvas then
+                    menu.updateCanvas()
+                    self.instances.pageRegion:GetPropertyChangedSignal('AbsoluteSize'):Connect(menu.updateCanvas)
+                end
                 
                 return menu
             end
@@ -5226,6 +5265,9 @@ do
         end
 
         dropdown.addOption = function(self, option)
+            if self.sourceOptions and not self._refreshingOptions then
+                table.insert(self.sourceOptions, option)
+            end
             local value = valueOf(option)
             local row = Instance.new('TextButton')
             row.Name = '#option'
@@ -5274,6 +5316,11 @@ do
 
         dropdown.removeOption = function(self, option)
             local value = valueOf(option)
+            if self.sourceOptions then
+                for i = #self.sourceOptions, 1, -1 do
+                    if valueOf(self.sourceOptions[i]) == value then table.remove(self.sourceOptions, i) end
+                end
+            end
             for i = #self.options, 1, -1 do
                 local item = self.options[i]
                 if item.value == value then
@@ -5288,11 +5335,59 @@ do
             return self
         end
 
-        dropdown.setOptions = function(self, newOptions)
-            for _, item in ipairs(self.options) do item.instance:Destroy() end
+        local function whitelistAllows(whitelist, option)
+            if whitelist == nil then return true end
+            if typeof(whitelist) == 'function' then
+                local ok, allowed = pcall(whitelist, option)
+                return ok and allowed == true
+            end
+            if typeof(whitelist) ~= 'table' then return false end
+            local value = valueOf(option)
+            if whitelist[value] == true then return true end
+            for _, allowed in ipairs(whitelist) do
+                if valueOf(allowed) == value then return true end
+            end
+            return false
+        end
+
+        dropdown.setWhitelist = function(self, whitelist)
+            self.whitelist = whitelist
+            return self:refresh()
+        end
+        dropdown.refreshWhitelist = dropdown.setWhitelist
+
+        dropdown.setOptions = function(self, newOptions, whitelist)
+            if newOptions ~= nil then self.sourceOptions = table.clone(newOptions) end
+            if whitelist ~= nil then self.whitelist = whitelist end
+            local previousSingle = self.selectedValue
+            local previousMulti = table.clone(self.selected or {})
+            for _, item in ipairs(self.options) do
+                if item.instance and item.instance.Parent then item.instance:Destroy() end
+            end
             self.options, self.selected, self.selectedValue = {}, {}, nil
-            for _, option in ipairs(newOptions or {}) do self:addOption(option) end
+            self._refreshingOptions = true
+            for _, option in ipairs(self.sourceOptions or {}) do
+                if whitelistAllows(self.whitelist, option) then self:addOption(option) end
+            end
+            self._refreshingOptions = false
+            if self.multi then
+                for value in pairs(previousMulti) do
+                    for _, item in ipairs(self.options) do
+                        if item.value == value then self.selected[value] = true break end
+                    end
+                end
+            elseif previousSingle then
+                for _, item in ipairs(self.options) do
+                    if item.value == previousSingle then self.selectedValue = previousSingle break end
+                end
+            end
+            updateCanvas(self)
             refreshView(self)
+            if self.openState then
+                local height = math.min(math.max(#self.options, 1) * 25 + 8, self.maxVisibleHeight)
+                tween(self.instances.menu, {Size = UDim2.new(1, -6, 0, height)}, 0.2, 1)
+                tween(self.instances.controlFrame, {Size = UDim2.new(1, 0, 0, height + 20)}, 0.2, 1)
+            end
             return self
         end
         dropdown.refresh = dropdown.setOptions
@@ -5394,8 +5489,10 @@ do
             new.placeholder = settings.placeholder or 'Select...'
             new.multi = multi
             new.maxVisibleHeight = settings.maxVisibleHeight or 130
+            new.sourceOptions = table.clone(settings.options or {})
+            new.whitelist = settings.whitelist
             table.insert(section.controls, new)
-            for _, option in ipairs(settings.options or {}) do new:addOption(option) end
+            new:refresh()
             new:setValue(settings.default)
             new.instances.controlFrame.Parent = section.instances.controlMenu
             local changed = settings.callback or settings.changed
@@ -6209,7 +6306,7 @@ do
                         inputBox.Active = true 
                         inputBox.BackgroundColor3 = theme.Window1
                         inputBox.BackgroundTransparency = 0
-                        inputBox.ClearTextOnFocus = true
+                        inputBox.ClearTextOnFocus = false
                         inputBox.ClipsDescendants = true
                         inputBox.Font = 'SourceSans'
                         inputBox.Name = '#textbox'
@@ -6327,7 +6424,7 @@ do
                         
                         obj:fireEvent('onFocus')
                     end,
-                    FocusLost = function(inst, obj) 
+                    FocusLost = function(inst, obj, enterPressed) 
                         obj.focused = false
                         --obj:hideHint()
                         if (obj.textUpdCn) then 
@@ -6342,20 +6439,23 @@ do
                         
                         
                         local inputText = inst.Text
-                        inst.Text = obj.name
-                        
-                        obj:fireEvent('onFocusLost', inputText)
+                        obj.value = inputText
+                        obj:fireEvent('onFocusLost', inputText, enterPressed)
+                        if enterPressed then obj:fireEvent('onSubmit', inputText) end
                     end,
                     
                 }
             }
             
-            textbox.getText = function(self) 
+            textbox.getText = function(self)
                 return self.instances.textBox.Text
             end
-            textbox.setText = function(self, newText) 
-                self.instances.textBox.Text = tostring(newText)
+            textbox.setText = function(self, newText)
+                newText = tostring(newText or '')
+                self.value = newText
+                self.instances.textBox.Text = newText
                 self:fireEvent('onTextChange', newText)
+                return self
             end
             
             
@@ -6605,11 +6705,13 @@ do
                 new.name = s_title
                 table.insert(self.controls, new)
                 
-                new.instances.textBox.Text = s_title
+                new.value = tostring(settings.value or '')
+                new.instances.textBox.Text = new.value
+                new.instances.textBox.PlaceholderText = tostring(settings.placeholder or s_title)
                 new.instances.controlFrame.Parent = self.instances.controlMenu
                 
                 if (typeof(callback) == 'function') then
-                    new:bindToEvent('onTextChange', callback)
+                    new:bindToEvent('onFocusLost', callback)
                 end
                 return new
             end
@@ -7037,32 +7139,25 @@ do
                 local display = self.instances.hotkey 
                 
                 tween(display, {TextColor3 = theme.Primary}, 0.3, 1)
-                self.inputCon = inputService.InputBegan:Connect(function(io, gpe) 
-                    local kc = io.KeyCode.Name
-                    if (kc == 'Unknown' or kc == 'Escape') then 
-                        self.hotkey = nil
-                        display.Text = '[None]'
-                        self.inputCon:Disconnect()
-                        self.inputCon = nil 
-                        
-                        if (self.focused) then 
-                            tween(display, {TextColor3 = theme.TextPrimary}, 0.3, 1)
-                        else
-                            tween(display, {TextColor3 = theme.TextDim}, 0.3, 1)
+                self.inputCon = inputService.InputBegan:Connect(function(io)
+                    local binding
+                    if io.UserInputType == Enum.UserInputType.Keyboard then
+                        if io.KeyCode == Enum.KeyCode.Escape then
+                            binding = false
+                        elseif io.KeyCode ~= Enum.KeyCode.Unknown then
+                            binding = io.KeyCode
                         end
-                    else 
-                        self.hotkey = io.KeyCode
-                        self.set = os.clock()
-                        display.Text = ('[%s]'):format(kc)
-                        self.inputCon:Disconnect()
-                        self.inputCon = nil 
-                        
-                        if (self.focused) then 
-                            tween(display, {TextColor3 = theme.TextPrimary}, 0.3, 1)
-                        else
-                            tween(display, {TextColor3 = theme.TextDim}, 0.3, 1)
-                        end
+                    elseif io.UserInputType == Enum.UserInputType.MouseButton1
+                        or io.UserInputType == Enum.UserInputType.MouseButton2
+                        or io.UserInputType == Enum.UserInputType.MouseButton3 then
+                        binding = io.UserInputType
                     end
+                    if binding == nil then return end
+                    self:setHotkey(binding ~= false and binding or nil)
+                    self.set = os.clock()
+                    self.inputCon:Disconnect()
+                    self.inputCon = nil
+                    tween(display, {TextColor3 = self.focused and theme.TextPrimary or theme.TextDim}, 0.3, 1)
                 end)
                 
                 return self
@@ -7142,15 +7237,14 @@ do
             
             hotkey.setHotkey = function(self, hotkey) 
                 if (hotkey) then 
-                    if (typeof(hotkey) == 'EnumItem') then
-                        if (hotkey.EnumType ~= Enum.KeyCode) then
-                            return error('expected EnumItem of EnumType KeyCode for hotkey', 2) 
+                    if typeof(hotkey) == 'EnumItem' then
+                        if hotkey.EnumType ~= Enum.KeyCode and hotkey.EnumType ~= Enum.UserInputType then
+                            return error('expected Enum.KeyCode or mouse Enum.UserInputType for hotkey', 2)
                         end
                     else
-                        if (Enum.KeyCode[hotkey]) then
-                            hotkey = Enum.KeyCode[hotkey]
-                        else
-                            return error('expected valid Enum.KeyCode Name, or Enum.KeyCode EnumItem', 2)  
+                        hotkey = Enum.KeyCode[hotkey] or Enum.UserInputType[hotkey]
+                        if not hotkey then
+                            return error('expected valid KeyCode or MouseButton name', 2)
                         end
                     end
                     
@@ -7172,15 +7266,14 @@ do
                 local s_bind = settings.bind or nil
                 
                 if (s_bind) then 
-                    if (typeof(s_bind) == 'EnumItem') then
-                        if (s_bind.EnumType ~= Enum.KeyCode) then
-                            return error('expected EnumItem of EnumType KeyCode for settings.bind', 2) 
+                    if typeof(s_bind) == 'EnumItem' then
+                        if s_bind.EnumType ~= Enum.KeyCode and s_bind.EnumType ~= Enum.UserInputType then
+                            return error('settings.bind must be a KeyCode or mouse UserInputType', 2)
                         end
                     else
-                        if (Enum.KeyCode[s_bind]) then
-                            s_bind = Enum.KeyCode[s_bind]
-                        else
-                            return error('expected valid Enum.KeyCode Name, or Enum.KeyCode EnumItem', 2)  
+                        s_bind = Enum.KeyCode[s_bind] or Enum.UserInputType[s_bind]
+                        if not s_bind then
+                            return error('expected valid KeyCode or MouseButton name for settings.bind', 2)
                         end
                     end
                 end
@@ -7192,7 +7285,7 @@ do
                 
                 hotkey.instances.label.Text = s_title
                 if (s_bind) then 
-                    hotkey:setBind(s_bind)
+                    hotkey:setHotkey(s_bind)
                 end
                 hotkey.instances.controlFrame.Parent = self.instances.controlMenu
                 return hotkey
@@ -7451,13 +7544,22 @@ do
     do 
         local hotkeys = ui.hotkeys
         ui.hkCon = inputService.InputBegan:Connect(function(io)
-            if io.UserInputType ~= Enum.UserInputType.Keyboard then return end
-            if io.KeyCode == Enum.KeyCode.Unknown or inputService:GetFocusedTextBox() then return end
-
+            if inputService:GetFocusedTextBox() then return end
+            local pressed
+            if io.UserInputType == Enum.UserInputType.Keyboard then
+                if io.KeyCode == Enum.KeyCode.Unknown then return end
+                pressed = io.KeyCode
+            elseif io.UserInputType == Enum.UserInputType.MouseButton1
+                or io.UserInputType == Enum.UserInputType.MouseButton2
+                or io.UserInputType == Enum.UserInputType.MouseButton3 then
+                pressed = io.UserInputType
+            else
+                return
+            end
             for _, hotkey in ipairs(table.clone(hotkeys)) do
                 local justBound = hotkey.set and (os.clock() - hotkey.set < 0.15)
                 local target = hotkey.linkedControl
-                if hotkey.hotkey == io.KeyCode and not hotkey.inputCon and not justBound
+                if hotkey.hotkey == pressed and not hotkey.inputCon and not justBound
                     and target and not target.removed and target.__hotkeyFunc then
                     task.spawn(target.__hotkeyFunc, target)
                 end
@@ -7530,8 +7632,8 @@ do
             elseif class == 'hotkey' then
                 control:setHotkey(value)
             elseif class == 'textbox' then
-                control.value = tostring(value)
-                control:fireEvent('onFocusLost', control.value)
+                control:setText(value)
+                control:fireEvent('onFocusLost', control.value, false)
             end
         end
     
@@ -7632,10 +7734,10 @@ do
     
             section.addTextbox = function(self, settings, callback)
                 local textbox = raw.addTextbox(self, settings, callback or settings.callback)
-                textbox.value = ''
-                textbox:bindToEvent('onFocusLost', function(text)
+                textbox.value = tostring(settings.value or '')
+                textbox:bindToEvent('onFocusLost', function(text, enterPressed)
                     textbox.value = text
-                    if settings.onSubmit then settings.onSubmit(text) end
+                    if enterPressed and settings.onSubmit then settings.onSubmit(text) end
                 end)
                 return enhanceControl(textbox, settings)
             end
@@ -7704,10 +7806,20 @@ do
             end
         end
     
-        local menuKey = options.menuKey
-        ui.setMenuKey = function(key) menuKey = key end
+        -- Window show/hide bind (RightControl by default).
+        local menuKey = options.menuKey or Enum.KeyCode.RightControl
+        if typeof(menuKey) == 'string' then menuKey = Enum.KeyCode[menuKey] end
+        ui.setMenuKey = function(key)
+            if typeof(key) == 'string' then key = Enum.KeyCode[key] end
+            if key ~= nil and (typeof(key) ~= 'EnumItem' or key.EnumType ~= Enum.KeyCode) then
+                return error('expected Enum.KeyCode or key name string', 2)
+            end
+            menuKey = key
+            return ui
+        end
         table.insert(ui.scriptCns, UserInputService.InputBegan:Connect(function(input)
-            if menuKey and input.KeyCode == menuKey and not typing() then
+            if menuKey and input.UserInputType == Enum.UserInputType.Keyboard
+                and input.KeyCode == menuKey and not typing() then
                 ui.setVisible(not visible)
             end
         end))
@@ -7766,14 +7878,17 @@ do
                 return { kind = 'color', hex = value:ToHex() }
             end
             if typeof(value) == 'EnumItem' then
-                return { kind = 'key', name = value.Name }
+                return { kind = 'key', enum = value.EnumType == Enum.UserInputType and 'UserInputType' or 'KeyCode', name = value.Name }
             end
             return { kind = 'raw', value = value }
         end
     
         local function decode(data)
             if data.kind == 'color' then return Color3.fromHex(data.hex) end
-            if data.kind == 'key' then return Enum.KeyCode[data.name] end
+            if data.kind == 'key' then
+                if data.enum == 'UserInputType' then return Enum.UserInputType[data.name] end
+                return Enum.KeyCode[data.name]
+            end
             return data.value
         end
     
