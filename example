@@ -1,51 +1,69 @@
-local ui = loadstring(readfile('angeli.cc.lua'))({ rounding = true, smoothDragging = true, menuKey = Enum.KeyCode.RightShift })
+local ui = loadstring(readfile('angeli.cc.lua'))({
+    rounding = true,
+    smoothDragging = true,
+    menuKey = Enum.KeyCode.RightShift
+})
 
-local Players = game:GetService('Players')
-local player = Players.LocalPlayer
+local window = ui.newWindow({
+    text = 'My Hub',
+    resize = true,
+    size = Vector2.new(500, 350)
+})
 
-local window = ui.newWindow({ text = 'My Hub', resize = true, size = Vector2.new(500, 350) })
 local main = window:addMenu({ text = 'Main' })
+local section = main:addSection({
+    text = 'Settings',
+    side = 'left'
+})
 
-local movement = main:addSection({ text = 'Movement', side = 'left' })
-local misc = main:addSection({ text = 'Misc', side = 'right' })
-
-local function humanoid()
-    return player.Character and player.Character:FindFirstChildOfClass('Humanoid')
-end
-
-local speed = movement:addSlider({ text = 'Speed', min = 16, max = 100, value = 16, flag = 'speed' })
-
-local speedToggle = movement:addToggle({ text = 'Speed hack', flag = 'speedOn', tooltip = 'Changes WalkSpeed' }, function(on)
-    local h = humanoid()
-    if h and not on then h.WalkSpeed = 16 end
+section:addToggle({
+    text = 'Toggle test',
+    state = false
+}, function(value)
+    print('Toggle:', value)
 end)
 
-movement:addHotkey({ text = 'Speed key', bind = 'V', control = speedToggle, flag = 'speedKey' })
-
-ui.connect(game:GetService('RunService').Heartbeat, function()
-    local h = humanoid()
-    if h and ui.getFlag('speedOn') then h.WalkSpeed = speed:get() end
+section:addSlider({
+    text = 'Slider test',
+    min = 0,
+    max = 100,
+    step = 1,
+    value = 50
+}, function(value)
+    print('Slider:', value)
 end)
 
-misc:addDropdown({ text = 'Mode', options = { 'Legit', 'Rage' }, default = 'Legit', flag = 'mode' }, print)
-misc:addMultiDropdown({ text = 'Targets', options = { 'Players', 'NPCs' }, flag = 'targets' })
-misc:addColorPicker({ text = 'ESP color', color = Color3.fromRGB(255, 0, 80), flag = 'espColor' })
-misc:addTextbox({ text = 'Player name', flag = 'name', onSubmit = function(text)
-    ui.toast('Input', text)
-end })
+section:addDropdown({
+    text = 'Dropdown test',
+    options = {'Alpha', 'Beta', 'Gamma'},
+    default = 'Alpha',
+    callback = function(value)
+        print('Selected:', value)
+    end
+})
 
-local config = main:addSection({ text = 'Config', side = 'left' })
-config:addButton({ text = 'Save', style = 'large' }, function()
-    local ok = ui.saveConfig('default')
-    ui.toast('Config', ok and 'saved' or 'save failed')
+section:addColorPicker({
+    text = 'Color test',
+    color = Color3.fromRGB(255, 0, 80)
+}, function(color)
+    print('Color:', color)
 end)
-config:addButton({ text = 'Load', style = 'large' }, function()
-    local ok = ui.loadConfig('default')
-    ui.toast('Config', ok and 'loaded' or 'load failed')
-end)
-config:addButton({ text = 'Unload', style = 'large' }, function() ui.destroy() end)
 
-ui.onUnload(function()
-    local h = humanoid()
-    if h then h.WalkSpeed = 16 end
+section:addTextbox({
+    text = 'Enter text'
+}, function(value)
+    print('Text changed:', value)
 end)
+
+section:addButton({
+    text = 'Button test',
+    style = 'large'
+}, function()
+    print('Button clicked')
+end)
+
+ui.notify({
+    title = 'angeli.cc',
+    message = 'UI loaded successfully',
+    duration = 3
+})
