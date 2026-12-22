@@ -7807,36 +7807,66 @@ do
         end
     
         -- Window show/hide bind (RightControl by default).
+        -- ContextActionService is used so the toggle is not lost when another
+        -- input listener marks the keyboard event as processed.
+        local ContextActionService = game:GetService('ContextActionService')
         local menuKey = options.menuKey or Enum.KeyCode.RightControl
-        if typeof(menuKey) == 'string' then menuKey = Enum.KeyCode[menuKey] end
-        ui.setMenuKey = function(key)
-            if typeof(key) == 'string' then key = Enum.KeyCode[key] end
-            if key ~= nil and (typeof(key) ~= 'EnumItem' or key.EnumType ~= Enum.KeyCode) then
-                return error('expected Enum.KeyCode or key name string', 2)
-            end
-            menuKey = key
-            return ui
+        if typeof(menuKey) == 'string' then
+            menuKey = Enum.KeyCode[menuKey]
         end
-        table.insert(ui.scriptCns, UserInputService.InputBegan:Connect(function(input, gameProcessed)
-            -- Do not block the menu toggle when chat or another TextBox has focus.
-            if not menuKey
-                or input.UserInputType ~= Enum.UserInputType.Keyboard
-                or input.KeyCode ~= menuKey then
-                return
+
+        local menuActionName = 'AngeliCC_ToggleWindow_' .. tostring(ui)
+        local function applyMenuKey(key)
+            if typeof(key) == 'string' then
+                key = Enum.KeyCode[key]
+            end
+            if key ~= nil and (typeof(key) ~= 'EnumItem' or key.EnumType ~= Enum.KeyCode) then
+                return error('expected Enum.KeyCode or key name string', 3)
             end
 
-            -- Read the actual window state instead of relying only on a cached
-            -- flag; this also stays correct if another part of the script hides it.
-            local currentlyVisible = visible
-            for _, window in ipairs(ui.windows) do
-                local mainFrame = window.instances and window.instances.mainFrame
-                if mainFrame then
-                    currentlyVisible = mainFrame.Visible
-                    break
-                end
+            ContextActionService:UnbindAction(menuActionName)
+            menuKey = key
+
+            if menuKey then
+                ContextActionService:BindActionAtPriority(
+                    menuActionName,
+                    function(_, inputState)
+                        if inputState ~= Enum.UserInputState.Begin then
+                            return Enum.ContextActionResult.Pass
+                        end
+
+                        local firstWindow
+                        for _, window in ipairs(ui.windows) do
+                            local frame = window.instances and window.instances.mainFrame
+                            if frame and frame.Parent then
+                                firstWindow = frame
+                                break
+                            end
+                        end
+
+                        if firstWindow then
+                            local nextState = not firstWindow.Visible
+                            ui.setVisible(nextState)
+                        end
+
+                        return Enum.ContextActionResult.Pass
+                    end,
+                    false,
+                    Enum.ContextActionPriority.High.Value,
+                    menuKey
+                )
             end
-            ui.setVisible(not currentlyVisible)
-        end))
+            return ui
+        end
+
+        ui.setMenuKey = applyMenuKey
+        applyMenuKey(menuKey)
+
+        table.insert(ui.scriptCns, {
+            Disconnect = function()
+                ContextActionService:UnbindAction(menuActionName)
+            end
+        })
     
         ---------------------------------------------------------------- utility
     
